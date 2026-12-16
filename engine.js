@@ -41,5 +41,14 @@ function parseCSV(text){
  if(prev!==null&&t-prev!==3600000)throw Error('Нарушена почасовая последовательность около строки '+(i+(isHeader?2:1))+'. Уберите повторы и заполните пропуски.');prev=t;}}
  return result;
 }
-const api={catalog,scheduleHours,evaluate,parseCSV};if(typeof module!=='undefined')module.exports=api;else root.GPU=api;
+function recommend(results,horizon){
+ if(!Number.isFinite(horizon)||horizon<=0)throw Error('Некорректный период сравнения');
+ const positive=results.filter(r=>r.savings>0&&r.sold>0&&r.payback!==null);
+ const byEffect=(a,b)=>(b.savings*horizon-b.investment)-(a.savings*horizon-a.investment)||b.savings-a.savings||a.investment-b.investment;
+ const best=[...positive].sort(byEffect)[0];
+ const fallback=[...results].sort((a,b)=>a.investment-b.investment)[0];
+ return {result:best||fallback,profitable:!!best&&best.savings*horizon-best.investment>0,fastest:[...positive].sort((a,b)=>a.payback-b.payback)[0]||null};
+}
+const api={catalog,scheduleHours,evaluate,parseCSV,recommend};if(typeof module!=='undefined')module.exports=api;else root.GPU=api;
 })(globalThis);
+
