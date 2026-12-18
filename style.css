@@ -39,8 +39,18 @@
 .configuration-options input:focus-visible + span { outline: 2px solid #477f64; outline-offset: 2px; }
 .configuration-options input:disabled + span { background: #eaeae7; color: #777a7b; cursor: default; }
 
-#profile-csv { margin-bottom: 16px; }
-#profile-csv summary { cursor: pointer; }
-.profile-action { margin: 8px 0; }
 
-#source-files { overflow-wrap: anywhere; }
+
+.lead-request { margin-top: 40px; padding: clamp(20px,4vw,36px); border: 1px solid var(--line); background: var(--white); }
+.lead-request h2 { margin: 0 0 10px; }
+.lead-request > p { max-width: 700px; margin: 0 0 18px; }
+.lead-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 20px; max-width: 720px; margin-bottom: 20px; }
+.lead-fields .field { margin: 0; }
+.lead-fields input { display: block; width: 100%; margin-top: 6px; padding: 9px 10px; color: var(--ink); background: var(--white); border: 1px solid var(--line); border-radius: 3px; }
+.lead-fields :focus-visible { outline: 2px solid #477f64; outline-offset: 2px; }
+.lead-request .optional { color: var(--muted); font-weight: normal; }
+.lead-honeypot { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.lead-status { color: #155e40; }
+.lead-error { color: #a02f2f; }
+@media (max-width: 580px) { .lead-fields { grid-template-columns: 1fr; } }
+@media print { .lead-request { display: none; } }
