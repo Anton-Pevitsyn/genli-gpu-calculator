@@ -52,16 +52,32 @@ async function openAI(path, options = {}, timeout = 300000) {
 
 function checkCsv(csv) {
  if (csv.length > 1024 * 1024) throw Error('Размер обработанного профиля превышает 1 МБ.');
- const lines = csv.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
- if (lines[0] !== 'Дата;Мощность, кВт') throw Error('Обработанный профиль имеет неверный заголовок.');
- for (const [index,line] of lines.slice(1).entries()) {
-  const match = /^(\d{4}-\d{2}-\d{2} \d{2}:00);(\d+(?:\.\d+)?)$/.exec(line);
-  const stamp = match && Date.parse(match[1].replace(' ', 'T') + ':00Z');
-  if (!match || !Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0,16).replace('T',' ') !== match[1]) {
-   throw Error('Неверная дата или нагрузка в строке ' + (index + 2) + ' обработанного профиля.');
-  }
+ const [header,...rows] = csv.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+ const delimiter = header.includes(';') ? ';' : header.includes('\t') ? '\t' : ',';
+ const separator = header.indexOf(delimiter);
+ const timeColumn = header.slice(0,separator).replace(/["'\s_.-]/g,'').toLowerCase();
+ const loadColumn = header.slice(separator+1).replace(/["'\s_.(),-]/g,'').toLowerCase();
+ if (separator<0||!['timestamp','datetime','date','дата','датавремя','датаивремя','час','time'].includes(timeColumn)
+  ||!['powerkw','loadkw','kw','activepowerkw','мощностьквт','нагрузкаквт','квт','активнаямощностьквт','потреблениеквт'].includes(loadColumn)){
+  throw Error('Обработанный профиль должен содержать время и активную мощность в кВт.');
  }
- return GPU.parseCSV(csv);
+ const normalized = rows.map((line,index)=>{
+  const split=line.indexOf(delimiter);
+  const date=line.slice(0,split).trim().replace(/^"|"$/g,'');
+  const power=line.slice(split+1).trim().replace(/^"|"$/g,'').replace(',','.');
+  const match=/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):00(?::00(?:\.0+)?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(date);
+  if(split<0||!match||!/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(power)){
+   throw Error('Неверная дата или нагрузка в строке '+(index+2)+' обработанного профиля.');
+  }
+  const clock=match[1]+'T'+match[2]+':00';
+  const localStamp=Date.parse(clock+'Z');
+  const stamp=Date.parse(clock+(match[3]||'Z'));
+  if(!Number.isFinite(stamp)||!Number.isFinite(localStamp)||new Date(localStamp).toISOString().slice(0,16)!==clock){
+   throw Error('Неверная дата в строке '+(index+2)+' обработанного профиля.');
+  }
+  return new Date(stamp).toISOString().slice(0,16).replace('T',' ')+';'+Number(power);
+ });
+ return GPU.parseCSV('Дата;Мощность, кВт\n'+normalized.join('\n'));
 }
 
 async function uploadSource(file,index) {
