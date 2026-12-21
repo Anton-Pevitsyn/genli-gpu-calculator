@@ -115,8 +115,17 @@ function compareModel(model, input, cascade, selectedUnits = 1) {
   const fastest = r => r.investment > 0 ? r.savings / r.investment : r.savings > 0 ? Infinity : -Infinity;
   // From two units onwards, investment is linear and incremental generation
   // declines as the fleet grows. Each economic metric has a single maximum.
+  let firstPositive = 2;
+  if (result(limit).savings > 0) {
+   let high = limit;
+   while (firstPositive < high) {
+    const mid = firstPositive + Math.floor((high - firstPositive) / 2);
+    if (result(mid).savings > 0) high = mid;
+    else firstPositive = mid + 1;
+   }
+  }
   for (const metric of [effect, fastest]) {
-   let low = 2, high = limit;
+   let low = firstPositive, high = limit;
    while (low < high) {
     const mid = low + Math.floor((high - low) / 2);
     if (metric(result(mid + 1)) > metric(result(mid))) low = mid + 1;
