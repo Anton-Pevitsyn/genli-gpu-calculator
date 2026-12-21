@@ -8,7 +8,7 @@ let updating=false;
 const fields=['load','offShiftLoad','hours','gridPrice','gasPrice','extra','cascadeExtra','service','own','loss','availability','minimum','fixed'];
 const configurationOptions = [...document.querySelectorAll('input[name="configuration"]')];
 const selectedConfiguration = () => configurationOptions.find(option => option.checked).value;
-const powerLabel = r => (r.units === 2 ? '2 × ' : '') + r.power;
+const powerLabel = r => (r.units > 1 ? fmt(r.units) + ' × ' : '') + r.power;
 const paybackLabel = years => years === null ? 'Не окупается' : fmt(years,2)+' г.';
 function input() {
  const params = {schedule:$('schedule').value,horizon:Number($('horizon').value)};
@@ -71,7 +71,7 @@ function syncPower() {
  });
  $('selection-hint').textContent = state.selection === 'auto'
   ? 'Подберём максимум экономии за выбранный период с учётом вложений.'
-  : 'Выбрана ГПУ '+ (state.units === 2 ? '2 × ' : '') + state.selection+' кВт. Цену можно уточнить ниже.';
+  : 'Выбрана ГПУ '+ (state.units > 1 ? fmt(state.units) + ' × ' : '') + state.selection+' кВт. Цену можно уточнить ниже.';
 }
 function modelFields(r){updating=true;for(const [id,key]of [['price','price'],['pnr','pnr'],['specificGas','gas']])$(id).value=key==='gas'?Number(r.model[key].toFixed(6)):r.model[key];$('price-source').textContent=r.model.source+(state.overrides[overrideKey(r.model)]?' Есть ваши изменения.':'');updating=false;}
 function fail(text){$('form-error').textContent=text;$('form-error').hidden=false;$('results').classList.add('pending');$('breakdown').hidden=true;$('compare-body').innerHTML='';$('download').disabled=true;$('print').disabled=true;}
@@ -88,25 +88,30 @@ function calculate(){
  const allowCascade=GPU.allowsCascade(params);
  $('cascade-extra-wrap').hidden=!allowCascade;
  if (!allowCascade) state.units=1;
- syncPower();
  const bad=validate(params,allowCascade);
  if(bad){fail(bad.text);return;}
  $('hours-note').textContent=shiftMode
   ? fmt(shiftHours)+' ч в смену · '+fmt(8760-shiftHours)+' ч вне смены за год. '+
-    (allowCascade?'Сравниваем одиночные ГПУ и каскады из двух модулей.':'Каскады появятся при ненулевой нагрузке вне смены.')
-  : fmt(shiftHours)+' рабочих часов в год.';
+    (allowCascade?'Сравниваем одиночные ГПУ и каскады под нагрузку.':'Каскады рассчитываются для большой нагрузки или при потреблении вне смены.')
+  : fmt(shiftHours)+' рабочих часов в год.'+
+    (allowCascade?' Мощность каскада подбирается под нагрузку.':'');
  $('form-error').hidden=true;$('results').classList.remove('pending');$('breakdown').hidden=false;$('download').disabled=false;$('print').disabled=false;
- state.results=models().flatMap(model => allowCascade
-  ? [GPU.evaluate(model,params,null),GPU.evaluate(model,params,null,2)]
-  : [GPU.evaluate(model,params,null)]);
+ state.results=models().flatMap(model => GPU.compareModel(model,params,allowCascade,
+  model.power===Number(state.selection)?state.units:1));
  const choice=GPU.recommend(state.results,params.horizon);
- const r=state.selection==='auto'?choice.result:state.results.find(r=>r.power===Number(state.selection)&&r.units===state.units);state.current=r;modelFields(r);
+ const matching=state.results.filter(r=>r.power===Number(state.selection));
+ const r=state.selection==='auto'?choice.result:matching.find(r=>r.units===state.units)||GPU.recommend(matching,params.horizon).result;
+ state.units=state.selection==='auto'?1:r.units;
+ syncPower();
+ state.current=r;modelFields(r);
  const effect=r.savings*params.horizon-r.investment;
  $('result-configuration').textContent=GPU.configurations[r.model.configuration]+(r.model.heatPrice?' · с утилизацией тепла':'');
  $('result-power').innerHTML=powerLabel(r)+' <span>кВт</span>';$('result-tag').textContent=state.selection==='auto'?'Автоподбор':'Ваш выбор';$('result-kicker').textContent=state.selection==='auto'?(choice.profitable?'РЕКОМЕНДУЕМАЯ МОЩНОСТЬ':'РАСЧЁТНЫЙ ВАРИАНТ'):'ВЫБРАННАЯ МОЩНОСТЬ';
  let text=state.selection==='auto'?(choice.profitable?'Наибольшая экономия за '+params.horizon+' лет после возврата первоначальных вложений.':r.savings>0?'За '+params.horizon+' лет ни один вариант не возвращает вложения. Показан вариант с наибольшим эффектом за этот период.':'При этих условиях ни один вариант не даёт положительной годовой экономии. ГПУ не рекомендуется.'):'Результат для выбранной мощности. Сравнение остальных вариантов приведено ниже.';
  if(state.selection==='auto'&&choice.fastest&&(choice.fastest.power!==r.power||choice.fastest.units!==r.units))text+=' Быстрее окупается ГПУ '+powerLabel(choice.fastest)+' кВт ('+fmt(choice.fastest.payback,2)+' г.), но выбранная даёт больший суммарный эффект.';
  $('effect-label').textContent='Эффект за '+params.horizon+' лет после вложений';$('period-effect').textContent=million(effect);$('period-effect').classList.toggle('unprofitable',effect<=0);$('effect-header').textContent='Эффект за '+params.horizon+' лет, млн ₽';
+ if(r.units>1)text+=' Установленная мощность — '+fmt(r.units*r.power)+' кВт.';
+ if(r.units>1&&r.grid>0)text+=' Сеть покрывает '+fmt((1-r.coverage)*100,1)+'% потребности в электроэнергии.';
  if(!r.sold)text+=' Нагрузка ниже минимальной рабочей мощности ГПУ или доступность равна нулю.';if(r.model.assumption)text+=' Расход газа для 200 кВт — предварительное допущение.';
  $('recommendation').textContent=text;$('savings').textContent=million(r.savings);$('savings').classList.toggle('unprofitable',r.savings<=0);$('unit-cost').textContent=r.cost===null?'Нет выработки':fmt(r.cost,2);$('payback').textContent=r.payback===null?'Не окупается':fmt(r.payback,2)+' г.';$('payback-detail').textContent=r.payback===null?'при заданных условиях':r.payback>50?'более 50 лет':fmt(r.payback*12,1)+' мес.';$('investment').textContent=million(r.investment);
  $('energy').textContent=fmt(r.sold);$('coverage').textContent=fmt(r.coverage*100,1)+'%';$('utilization').textContent=fmt(r.utilization*100,1)+'%';$('runtime').textContent=fmt(r.run);$('avoided').textContent=money(r.avoided);$('gas-cost').textContent=money(r.gasCost);$('service-cost').textContent=money(r.serviceCost);$('fixed-cost').textContent=money(r.fixed);
@@ -137,7 +142,7 @@ $('calculator').addEventListener('submit',e=>{e.preventDefault();calculate();if(
 $('compare-body').addEventListener('click',e=>{const b=e.target.closest('[data-pick]');if(b){setPower(b.dataset.pick,Number(b.dataset.units));$('results').scrollIntoView({behavior:'smooth',block:'start'});}});
 $('reset-model').onclick=()=>{if(state.current)delete state.overrides[overrideKey(state.current.model)];calculate();};
 $('reset-all').onclick=()=>{$('calculator').reset();state.overrides={};setPower('auto');};
-$('download').onclick=()=>{const r=state.current;if(!r)return;const v=input(),rows=[['ГЕНЛИ — расчёт экономики ГПУ',''],['Мощность одного модуля, кВт',r.power],['Число модулей',r.units],['Период сравнения, лет',v.horizon],['Эффект за период после вложений, руб.',r.savings*v.horizon-r.investment],['Критерий автоподбора','Максимум экономии за период за вычетом первоначальных вложений'],['Режим работы',$('schedule').selectedOptions[0].textContent],['Рабочие часы профиля',r.hours],['Средняя нагрузка в смену, кВт',v.load],['Нагрузка вне смены, кВт',r.offShiftHours?v.offShiftLoad:0],['Часы вне смены за год',r.offShiftHours],['Исполнение',GPU.configurations[r.model.configuration]],['Утилизация тепла',r.model.heatPrice?'Да':'Нет'],['Сетевой тариф, руб./кВт·ч',v.gridPrice],['Газ, руб./м³',v.gasPrice],['Оборудование, руб.',r.model.price*r.units],['ПНР, руб.',r.model.pnr*r.units],['Опция утилизации тепла, руб.',r.heatInvestment],['Другие вложения, руб.',v.extra],['Дополнительные вложения в каскад, руб.',r.units===2?v.cascadeExtra:0],['Итого вложения, руб.',r.investment],['Газ, м³/кВт·ч брутто',r.model.gas],['Сервис, руб./кВт·ч брутто',v.service],['Собственные нужды, %',v.own],['Потери, %',v.loss],['Доступность, %',v.availability],['Минимальная загрузка, %',v.minimum],['Выработка брутто, кВт·ч',r.gross],['Полезная выработка, кВт·ч',r.sold],['Покупка из сети, кВт·ч',r.grid],['Газ, м³/год',r.gasVolume],['Газ, руб./год',r.gasCost],['Сервис, руб./год',r.serviceCost],['Прочие расходы, руб./год',r.fixed],['Себестоимость, руб./кВт·ч',r.cost??'Нет выработки'],['Экономия на электроэнергии, руб./год',r.electricSavings],...(
+$('download').onclick=()=>{const r=state.current;if(!r)return;const v=input(),rows=[['ГЕНЛИ — расчёт экономики ГПУ',''],['Мощность одного модуля, кВт',r.power],['Число модулей',r.units],['Период сравнения, лет',v.horizon],['Эффект за период после вложений, руб.',r.savings*v.horizon-r.investment],['Критерий автоподбора','Максимум экономии за период за вычетом первоначальных вложений'],['Режим работы',$('schedule').selectedOptions[0].textContent],['Рабочие часы профиля',r.hours],['Средняя нагрузка в смену, кВт',v.load],['Нагрузка вне смены, кВт',r.offShiftHours?v.offShiftLoad:0],['Часы вне смены за год',r.offShiftHours],['Исполнение',GPU.configurations[r.model.configuration]],['Утилизация тепла',r.model.heatPrice?'Да':'Нет'],['Сетевой тариф, руб./кВт·ч',v.gridPrice],['Газ, руб./м³',v.gasPrice],['Оборудование, руб.',r.model.price*r.units],['ПНР, руб.',r.model.pnr*r.units],['Опция утилизации тепла, руб.',r.heatInvestment],['Другие вложения, руб.',v.extra],['Дополнительные вложения в каскад, руб.',r.units>1?v.cascadeExtra:0],['Итого вложения, руб.',r.investment],['Газ, м³/кВт·ч брутто',r.model.gas],['Сервис, руб./кВт·ч брутто',v.service],['Собственные нужды, %',v.own],['Потери, %',v.loss],['Доступность, %',v.availability],['Минимальная загрузка, %',v.minimum],['Выработка брутто, кВт·ч',r.gross],['Полезная выработка, кВт·ч',r.sold],['Покупка из сети, кВт·ч',r.grid],['Газ, м³/год',r.gasVolume],['Газ, руб./год',r.gasCost],['Сервис, руб./год',r.serviceCost],['Прочие расходы, руб./год',r.fixed],['Себестоимость, руб./кВт·ч',r.cost??'Нет выработки'],['Экономия на электроэнергии, руб./год',r.electricSavings],...(
  r.heatInvestment ? [['Тепловая энергия, % электрической выработки брутто',GPU.heatShare*100],['Оценка полезного тепла, руб./Гкал',GPU.heatValue],['Полезное тепло, Гкал/год',r.usefulHeat],['Экономия на тепле, руб./год',r.heatSavings]] : []
  ),['Общая экономия, руб./год',r.savings],['Окупаемость по электроэнергии, лет',r.electricPayback??'Не окупается'],['Общая окупаемость, лет',r.payback??'Не окупается'],['Источник',r.model.source],['Примечание','Предварительный расчёт. Финансирование, индексация и вычет НДС отдельно не моделируются. Строительство и доставка до объекта учитываются в других вложениях. Тепловой эффект оценивается пропорционально выработке брутто.'],[],['Сравнение вариантов'],['Мощность модуля, кВт','Число модулей','Вложения, руб.','Полезная выработка, кВт·ч','Экономия на электроэнергии, руб./год','Экономия на тепле, руб./год','Общая экономия, руб./год','Окупаемость, лет','Эффект за период, руб.'],...state.results.map(a=>[a.power,a.units,a.investment,a.sold,a.electricSavings,a.heatSavings,a.savings,a.payback??'Не окупается',a.savings*v.horizon-a.investment])];const cell=x=>'"'+String(typeof x==='number'?Math.round(x*1e6)/1e6:x).replaceAll('"','""')+'"';downloadFile('GENLI_GPU_'+r.units+'x'+r.power+'kW_'+r.model.configuration+'_calculation.csv',rows.map(row=>row.map(cell).join(';')).join('\r\n'));};
 $('print').onclick=()=>window.print();calculate();
