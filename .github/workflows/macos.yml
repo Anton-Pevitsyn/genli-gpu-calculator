@@ -1,0 +1,25 @@
+name: Build GenLi for macOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - GenLiCalculator.swift
+      - macos-Info.plist
+      - build-macos.sh
+      - .github/workflows/macos.yml
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify universal app
+        run: bash build-macos.sh "$RUNNER_TEMP/genli-dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GenLiCalculator-macOS
+          path: ${{ runner.temp }}/genli-dist/GenLiCalculator-macOS.zip
+          if-no-files-found: error
