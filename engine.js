@@ -28,6 +28,12 @@ function peakLoad(input) {
  const offShift = input.schedule !== 'always' && scheduleHours(input.schedule, input.hours) < 8760;
  return Math.max(input.load, offShift ? input.offShiftLoad || 0 : 0);
 }
+function practicalCascadeLimit(input) {
+ const largest = catalog[catalog.length - 1].power;
+ const referenceUnits = Math.ceil(peakLoad(input) / (largest * netShare(input)));
+ // Use the peak-coverage fleet with the largest catalog module as the reference.
+ return referenceUnits >= 4 ? Math.ceil(referenceUnits * 1.5) : null;
+}
 function allowsCascade(input) {
  const largest = catalog[catalog.length - 1].power * netShare(input);
  return peakLoad(input) > largest || (input.schedule !== 'always' && input.offShiftLoad > 0
@@ -103,19 +109,23 @@ function compareModel(model, input, cascade, selectedUnits = 1) {
 
  const nominalUnits = peakLoad(input) / (netShare(input) * model.power);
  const availability = input.availability / 100;
- const retained = new Set([1, 2]);
+ const practicalLimit = practicalCascadeLimit(input);
+ const minimumUnits = practicalLimit === null ? 2 : Math.max(2, Math.ceil(nominalUnits));
+ if (practicalLimit !== null && minimumUnits > practicalLimit) return [];
+ const retained = new Set(practicalLimit === null ? [1, 2] : [minimumUnits]);
  if (availability > 0) {
   // Above this useful fleet size, the chance of capacity shortfall is negligible.
   // Choose the bound from load and availability, including a statistical reserve.
   const fullAvailabilityUnits = Math.max(2, Math.ceil(nominalUnits));
-  const limit = availability === 1 ? fullAvailabilityUnits : Math.min(Number.MAX_SAFE_INTEGER - 1,
+  const statisticalLimit = availability === 1 ? fullAvailabilityUnits : Math.min(Number.MAX_SAFE_INTEGER - 1,
    Math.max(2, Math.ceil((nominalUnits + 8 * Math.sqrt(nominalUnits * (1 - availability) + 1)) / availability)));
-  retained.add(Math.min(selectedUnits, limit));
+  const limit = Math.min(statisticalLimit, practicalLimit ?? statisticalLimit);
+  if (selectedUnits >= minimumUnits) retained.add(Math.min(selectedUnits, limit));
   const effect = r => r.savings * input.horizon - r.investment;
   const fastest = r => r.investment > 0 ? r.savings / r.investment : r.savings > 0 ? Infinity : -Infinity;
   // From two units onwards, investment is linear and incremental generation
   // declines as the fleet grows. Each economic metric has a single maximum.
-  let firstPositive = 2;
+  let firstPositive = minimumUnits;
   if (result(limit).savings > 0) {
    let high = limit;
    while (firstPositive < high) {
@@ -132,10 +142,10 @@ function compareModel(model, input, cascade, selectedUnits = 1) {
     else high = mid;
    }
    for (const count of [low - 1, low, low + 1]) {
-    if (count >= 2 && count <= limit) retained.add(count);
+    if (count >= minimumUnits && count <= limit) retained.add(count);
    }
   }
-  retained.add(limit);
+  if (practicalLimit === null) retained.add(limit);
  }
  return [...retained].sort((a,b)=>a-b).map(result);
 }
@@ -147,6 +157,6 @@ function recommend(results,horizon){
  const fallback=[...results].sort((a,b)=>a.investment-b.investment)[0];
  return {result:best||fallback,profitable:!!best&&best.savings*horizon-best.investment>0,fastest:[...positive].sort((a,b)=>a.payback-b.payback)[0]||null};
 }
-const api={catalog,configurations,configure,heatShare,heatValue,scheduleHours,allowsCascade,evaluate,compareModel,recommend};if(typeof module!=='undefined')module.exports=api;else root.GPU=api;
+const api={catalog,configurations,configure,heatShare,heatValue,scheduleHours,allowsCascade,practicalCascadeLimit,evaluate,compareModel,recommend};if(typeof module!=='undefined')module.exports=api;else root.GPU=api;
 })(globalThis);
 
