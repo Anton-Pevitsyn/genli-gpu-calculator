@@ -200,3 +200,16 @@ leadForm.addEventListener('submit',async event=>{
    :error.message;
  }finally{leadButton.disabled=false;}
 });
+
+// Telegram loads its bridge only for the Mini App entry URL.
+if (new URLSearchParams(location.search).get('platform') === 'telegram') {
+ const bridge = document.createElement('script');
+ bridge.src = 'https://telegram.org/js/telegram-web-app.js';
+ bridge.addEventListener('load', () => {
+  const app = window.Telegram?.WebApp;
+  if (!app) return;
+  app.ready();
+  app.expand();
+ });
+ document.head.append(bridge);
+}
