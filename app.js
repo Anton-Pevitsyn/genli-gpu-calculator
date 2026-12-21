@@ -98,8 +98,15 @@ function calculate(){
  $('form-error').hidden=true;$('results').classList.remove('pending');$('breakdown').hidden=false;$('download').disabled=false;$('print').disabled=false;
  state.results=models().flatMap(model => GPU.compareModel(model,params,allowCascade,
   model.power===Number(state.selection)?state.units:1));
+ const practicalLimit=GPU.practicalCascadeLimit(params);
+ if(!state.results.length){
+  fail('Для этой нагрузки и комплектации нет каскада в пределах '+fmt(practicalLimit)+' ГПУ. Выберите исполнение, доступное для более мощных модулей.');
+  return;
+ }
  const choice=GPU.recommend(state.results,params.horizon);
  const matching=state.results.filter(r=>r.power===Number(state.selection));
+ const excludedSelection=state.selection!=='auto'&&!matching.length;
+ if(excludedSelection)state.selection='auto';
  const r=state.selection==='auto'?choice.result:matching.find(r=>r.units===state.units)||GPU.recommend(matching,params.horizon).result;
  state.units=state.selection==='auto'?1:r.units;
  syncPower();
@@ -110,6 +117,8 @@ function calculate(){
  let text=state.selection==='auto'?(choice.profitable?'Наибольшая экономия за '+params.horizon+' лет после возврата первоначальных вложений.':r.savings>0?'За '+params.horizon+' лет ни один вариант не возвращает вложения. Показан вариант с наибольшим эффектом за этот период.':'При этих условиях ни один вариант не даёт положительной годовой экономии. ГПУ не рекомендуется.'):'Результат для выбранной мощности. Сравнение остальных вариантов приведено ниже.';
  if(state.selection==='auto'&&choice.fastest&&(choice.fastest.power!==r.power||choice.fastest.units!==r.units))text+=' Быстрее окупается ГПУ '+powerLabel(choice.fastest)+' кВт ('+fmt(choice.fastest.payback,2)+' г.), но выбранная даёт больший суммарный эффект.';
  $('effect-label').textContent='Эффект за '+params.horizon+' лет после вложений';$('period-effect').textContent=million(effect);$('period-effect').classList.toggle('unprofitable',effect<=0);$('effect-header').textContent='Эффект за '+params.horizon+' лет, млн ₽';
+ if(excludedSelection)text+=' Выбранный типоразмер требует слишком много модулей. Показан автоподбор.';
+ if(practicalLimit!==null)text+=' В сравнении каскады до '+fmt(practicalLimit)+' ГПУ, способные покрыть пик при полной доступности.';
  if(r.units>1)text+=' Установленная мощность — '+fmt(r.units*r.power)+' кВт.';
  if(r.units>1&&r.grid>0)text+=' Сеть покрывает '+fmt((1-r.coverage)*100,1)+'% потребности в электроэнергии.';
  if(!r.sold)text+=' Нагрузка ниже минимальной рабочей мощности ГПУ или доступность равна нулю.';if(r.model.assumption)text+=' Расход газа для 200 кВт — предварительное допущение.';
