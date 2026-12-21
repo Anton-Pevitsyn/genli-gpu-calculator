@@ -8,6 +8,7 @@ const host=railway?'0.0.0.0':'127.0.0.1';
 const port=Number(process.env.PORT||process.env.GENLI_PORT||8787);
 const railwayDomain=process.env.RAILWAY_PUBLIC_DOMAIN;
 const origin=new URL(process.env.GENLI_PUBLIC_ORIGIN||(railwayDomain?'https://'+railwayDomain:'http://127.0.0.1:'+port)).origin;
+const pagesOrigin='https://anton-pevitsyn.github.io';
 const storage=process.env.RAILWAY_VOLUME_MOUNT_PATH||(!railway&&process.env.GENLI_LEADS_DIR);
 const leadDirectory=storage&&join(storage,'leads');
 const files=new Map([
@@ -63,8 +64,21 @@ function acceptRate(req){
  return true;
 }
 async function receiveLead(req,res){
- if(req.method!=='POST'||req.headers.origin!==origin){
+ const requestOrigin=req.headers.origin;
+ if(requestOrigin!==origin&&requestOrigin!==pagesOrigin){
   json(res,403,{error:'Отправьте заявку со страницы калькулятора.'});return;
+ }
+ if(requestOrigin===pagesOrigin){
+  res.setHeader('Access-Control-Allow-Origin',pagesOrigin);
+  res.setHeader('Vary','Origin');
+  if(req.method==='OPTIONS'){
+   res.writeHead(204,{'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Content-Type'});
+   res.end();
+   return;
+  }
+ }
+ if(req.method!=='POST'){
+  json(res,405,{error:'Отправьте заявку со страницы калькулятора.'});return;
  }
  if(!leadDirectory){
   json(res,503,{error:'Приём заявок временно недоступен. Напишите на anton.p@genlee.tech.'});return;
