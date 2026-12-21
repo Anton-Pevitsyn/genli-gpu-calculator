@@ -16,7 +16,7 @@ done
 lipo -create "$work/arm64" "$work/x86_64" -output "$bundle/Contents/MacOS/GenLiCalculator"
 cp "$src/macos-Info.plist" "$bundle/Contents/Info.plist"
 plutil -lint "$bundle/Contents/Info.plist"
-lipo -verify_arch arm64 x86_64 "$bundle/Contents/MacOS/GenLiCalculator"
+lipo "$bundle/Contents/MacOS/GenLiCalculator" -verify_arch arm64 x86_64
 codesign --force --sign - "$bundle"
 codesign --verify --strict "$bundle"
 ditto -c -k --sequesterRsrc --keepParent "$bundle" "$out/GenLiCalculator-macOS.zip"
